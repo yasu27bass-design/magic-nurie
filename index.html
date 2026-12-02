@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>まほうのぬりえ</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden}body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;background:#f7f7fb;color:#333}.app{height:100%;height:100dvh;display:flex;flex-direction:column;gap:10px;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:white;border-radius:18px;padding:10px;box-shadow:0 3px 12px #0001}.group{display:flex;flex-wrap:wrap;align-items:center;gap:6px}button,.open{font:inherit;font-weight:bold;font-size:16px;min-height:48px;padding:10px 16px;border:1px solid #dcdde5;border-radius:14px;background:white;color:#333;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}button:disabled{opacity:.4;cursor:default}.open{position:relative;overflow:hidden;background:#5b7cff;color:white;border-color:#5b7cff}.open input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;font-size:16px}.open:focus-within{outline:3px solid #2746bb;outline-offset:2px}.size.active{background:#eaf0ff;color:#3654c7;border-color:#5b7cff}.label{font-size:14px;color:#666}.stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#e9eaf1;border-radius:18px;touch-action:none;user-select:none;-webkit-user-select:none}canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}#message{text-align:center;padding:20px;font-size:20px;font-weight:bold;line-height:1.7;color:#666;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}#message[hidden],canvas[hidden]{display:none}.footer{font-size:13px;text-align:center;color:#666}#filename{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.version{font-size:11px;color:#777}#status{overflow-wrap:anywhere;line-height:1.5}#status.error{color:#a02222;font-weight:bold}.open input:disabled{cursor:wait}#resume:not(:disabled){background:#e7f6df;border-color:#83b76a;color:#315e28}#resume[aria-pressed="true"],#sample[aria-pressed="true"]{background:#eaf0ff;border-color:#5b7cff;color:#3654c7}
+#progress{display:flex;align-items:center;gap:8px;margin:0 4px;color:#555;font-size:13px;font-weight:bold}#progress[hidden]{display:none}progress{width:100%;height:12px;accent-color:#72bb85}#undo:not(:disabled){background:#fff2d7}#save:not(:disabled){background:#e7f6df}#celebrate{position:absolute;inset:0;display:grid;place-items:center;background:#ffffffb5;z-index:2;touch-action:manipulation}#celebrate[hidden]{display:none}.celebration{background:white;border-radius:24px;padding:22px;text-align:center;box-shadow:0 8px 32px #0002;font-size:26px;color:#6749b5}.celebration p{margin:0 0 12px}.celebration button{background:#eaf0ff}.stars{font-size:36px;animation:bounce .7s ease-in-out 2}@keyframes bounce{50%{transform:scale(1.2)}}#storage{display:block;color:#666;font-size:12px}#storage.warning{color:#a02222}@media(prefers-reduced-motion:reduce){.stars{animation:none}}
+</style>
+</head>
+<body>
+<main class="app">
+ <div class="toolbar">
+  <div class="group"><label class="open">画像をひらく<input type="file" id="file" accept="image/*" aria-label="画像をひらく"></label><button id="resume" type="button" disabled aria-pressed="false">じぶんの絵にもどる</button><button id="sample" type="button" aria-pressed="false">おためしの絵</button><button id="reset" type="button" disabled>最初にもどす</button><button id="undo" type="button" disabled>↶ ひとつもどす</button><button id="save" type="button" disabled>ほぞん</button></div>
+  <div class="group"><span class="label">太さ</span><button class="size" data-size="24" aria-pressed="false">ほそい</button><button class="size active" data-size="48" aria-pressed="true">ふつう</button><button class="size" data-size="80" aria-pressed="false">ふとい</button></div>
+  <span class="label" id="filename">まだ選んでいません</span>
+ </div>
+ <div class="stage" id="stage"><canvas id="view" hidden aria-label="ぬりえの画像"></canvas><div id="message">「画像をひらく」を押して、<br>写真やイラストをえらんでください</div><div id="celebrate" hidden><div class="celebration"><div class="stars">🎉 ✨ 🌈</div><p>できたね！</p><button id="celebrateClose" type="button">とじる</button></div></div></div>
+ <div id="progress" hidden><progress id="bar" max="100" value="0"></progress><span id="percent">0%</span></div>
+ <div class="footer"><div id="status" role="status" aria-live="polite">プログラムが起動していません。ChromeまたはSafariで開いてください。</div><span class="version">まほうのぬりえ v0.2.0｜指でもペンでも遊べます。</span><span id="storage">自動保存を確認中…</span></div>
+</main>
+<script>
+'use strict';
+const file=document.querySelector('#file'), resetBtn=document.querySelector('#reset'), stage=document.querySelector('#stage'), view=document.querySelector('#view'), message=document.querySelector('#message'), filename=document.querySelector('#filename');
+const v=view.getContext('2d');
+const undoBtn=document.querySelector("#undo"),saveBtn=document.querySelector("#save"),celebrate=document.querySelector("#celebrate"),progress=document.querySelector("#progress"),bar=document.querySelector("#bar"),percent=document.querySelector("#percent"),storage=document.querySelector("#storage");
+const resume=document.querySelector('#resume');
+const sessions={own:null,sample:null};
+let active=null,color=null,gray=null,cover=null,m=null;
+let loaded=false, brush=48, pointer=null, last=null, dirty=false, generation=0, loading=false;
+function stopDrawing(){const oldPointer=pointer;pointer=null;last=null;if(oldPointer!==null){try{if(view.hasPointerCapture(oldPointer))view.releasePointerCapture(oldPointer);}catch(_){}}}
+function syncButtons(){undoBtn.disabled=!loaded||loading||!sessions[active]?.history.length;saveBtn.disabled=!loaded||loading;resetBtn.disabled=!loaded||loading;resume.disabled=loading||!sessions.own||active==='own';resume.setAttribute('aria-pressed',String(active==='own'));sample.disabled=loading;sample.setAttribute('aria-pressed',String(active==='sample'));}
+function switchTo(kind){celebrate.hidden=true;const next=sessions[kind];if(!next)return;if(pointer!==null&&active){stopDrawing();persist(active);}else stopDrawing();active=kind;({color,gray,cover,m}=next);dirty=next.dirty;view.width=color.width;view.height=color.height;loaded=true;view.hidden=false;message.hidden=true;filename.textContent=next.name;resetBtn.disabled=false;fit();render();updateProgress(false);syncButtons();persistActive();}
+resume.addEventListener('click',()=>{if(loading||!sessions.own)return;switchTo('own');report('じぶんの絵にもどったよ！ つづきからなぞってね。');});
+function render(){if(!loaded)return;v.globalCompositeOperation='source-over';v.clearRect(0,0,view.width,view.height);v.drawImage(color,0,0);v.drawImage(cover,0,0);}
+function fit(){if(!loaded)return;const s=Math.min(stage.clientWidth/view.width,stage.clientHeight/view.height);if(s<=0)return;view.style.width=view.width*s+'px';view.style.height=view.height*s+'px';}
+function reset(){stopDrawing();m.setTransform(1,0,0,1,0,0);m.globalAlpha=1;m.globalCompositeOperation='source-over';m.clearRect(0,0,cover.width,cover.height);m.drawImage(gray,0,0);dirty=false;if(active)sessions[active].dirty=false;render();}
+resetBtn.addEventListener('click',()=>{if(!loaded)return;if(loading)return;remember();reset();sessions[active].complete=false;celebrate.hidden=true;updateProgress(false);syncButtons();persist(active);report('白黒にもどったよ！ もういちどなぞってね。');});
+document.querySelectorAll('.size').forEach(b=>b.addEventListener('click',()=>{brush=Number(b.dataset.size);document.querySelectorAll('.size').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-pressed',String(active));});}));
+const status=document.querySelector('#status'), sample=document.querySelector('#sample');
+function report(text,error=false){status.textContent=text;status.classList.toggle('error',error);}
+window.addEventListener('error',e=>report('プログラムエラー: '+(e.message||'不明なエラー'),true));
+function readFile(f){return new Promise((resolve,reject)=>{const reader=new FileReader();const timer=setTimeout(()=>{try{reader.abort();}catch(_){}reject(new Error('ファイル読み取りがタイムアウトしました'));},15000);function done(fn,value){clearTimeout(timer);fn(value);}reader.onload=()=>done(resolve,reader.result);reader.onerror=()=>done(reject,new Error('ファイルを読み取れません: '+(reader.error?.name||'不明')));reader.onabort=()=>done(reject,new Error('ファイル読み取りが中断されました'));try{reader.readAsDataURL(f);}catch(e){done(reject,e);}});}
+function decode(src){return new Promise((resolve,reject)=>{const img=new Image();const timer=setTimeout(()=>reject(new Error('画像の展開がタイムアウトしました')),15000);img.onload=()=>{clearTimeout(timer);resolve(img);};img.onerror=()=>{clearTimeout(timer);reject(new Error('画像形式を開けません'));};img.src=src;});}
+function installImage(img,name,kind){
+ const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+ if(!w||!h)throw new Error('画像の大きさを取得できません');
+ const scale=Math.min(1,1600/Math.max(w,h));
+ const W=Math.max(1,Math.round(w*scale)),H=Math.max(1,Math.round(h*scale));
+ // Build a new session first, so a failed import cannot overwrite the old painting.
+ const make=()=>{const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;return canvas;};
+ const color=make(),gray=make(),cover=make();
+ const c=color.getContext('2d'),g=gray.getContext('2d',{willReadFrequently:true}),m=cover.getContext('2d');
+ c.fillStyle='#fff';c.fillRect(0,0,W,H);c.drawImage(img,0,0,W,H);
+ g.drawImage(color,0,0);const pixels=g.getImageData(0,0,W,H);const d=pixels.data;
+ for(let i=0;i<d.length;i+=4){const y=Math.round(d[i]*.299+d[i+1]*.587+d[i+2]*.114);d[i]=d[i+1]=d[i+2]=y;}
+ g.putImageData(pixels,0,0);m.drawImage(gray,0,0);
+ sessions[kind]={color,gray,cover,m,name,dirty:false,history:[],complete:false};switchTo(kind);persist(kind);
+ report('読み込み完了！ 指やペンでなぞってね。');
+}
+file.addEventListener('change',async()=>{const f=file.files&&file.files[0];if(!f)return;const token=++generation;file.disabled=true;loading=true;syncButtons();report('画像を読み込み中… '+f.name);let url=null;try{let img;try{img=await decode(await readFile(f));}catch(first){report('別の方法で画像を読み込み中…');try{url=URL.createObjectURL(f);img=await decode(url);}catch(second){throw new Error(first.message+' / '+second.message);}}if(token!==generation)return;installImage(img,f.name,'own');}catch(e){if(token===generation){report('読み込み失敗：'+e.message+'（'+(f.type||'形式不明')+'）。JPEGまたはPNGでお試しください。',true);console.error(e);}}finally{if(url)URL.revokeObjectURL(url);if(token===generation){file.value='';file.disabled=false;loading=false;syncButtons();}}});
+sample.addEventListener('click',()=>{if(loading)return;try{if(sessions.sample){switchTo('sample');report('おためしの絵だよ！ つづきからなぞってね。');return;}const demo=document.createElement('canvas');demo.width=960;demo.height=640;const d=demo.getContext('2d');function ellipse(x,y,rx,ry,fill){d.beginPath();d.ellipse(x,y,rx,ry,0,0,Math.PI*2);d.fillStyle=fill;d.fill();}d.fillStyle='#bce8ff';d.fillRect(0,0,960,640);ellipse(790,110,65,65,'#ffcc4d');ellipse(230,100,100,32,'#fff');ellipse(660,180,80,26,'#fff');ellipse(220,650,520,210,'#a4d885');ellipse(780,680,500,230,'#76bc78');d.strokeStyle='#398e53';d.lineWidth=22;d.lineCap='round';d.beginPath();d.moveTo(480,300);d.lineTo(480,550);d.stroke();ellipse(420,465,85,33,'#419e62');ellipse(540,425,85,33,'#419e62');for(let a=0;a<Math.PI*2;a+=Math.PI/3){d.save();d.translate(480,290);d.rotate(a);ellipse(0,-100,62,92,'#ed83b5');d.restore();}ellipse(480,290,75,75,'#ffd253');ellipse(455,279,7,11,'#573d35');ellipse(505,279,7,11,'#573d35');d.strokeStyle='#573d35';d.lineWidth=6;d.beginPath();d.arc(480,300,23,.12,Math.PI-.12);d.stroke();installImage(demo,'おはなの絵','sample');}catch(e){report('おためし画像エラー: '+e.message,true);}});
+function point(e){const r=view.getBoundingClientRect();return {x:(e.clientX-r.left)*view.width/r.width,y:(e.clientY-r.top)*view.height/r.height};}
+function stroke(a,b){const width=brush*view.width/view.getBoundingClientRect().width;m.save();m.globalCompositeOperation='destination-out';m.lineWidth=width;m.lineCap='round';m.lineJoin='round';m.beginPath();m.moveTo(a.x,a.y);m.lineTo(b.x,b.y);m.stroke();m.beginPath();m.arc(b.x,b.y,width/2,0,Math.PI*2);m.fill();m.restore();dirty=true;sessions[active].dirty=true;}
+view.addEventListener('pointerdown',e=>{if(!loaded||loading||pointer!==null||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();remember();pointer=e.pointerId;last=point(e);stroke(last,last);render();try{view.setPointerCapture(pointer);}catch{}});
+view.addEventListener('pointermove',e=>{if(e.pointerId!==pointer||!last)return;e.preventDefault();const samples=e.getCoalescedEvents?.()||[];for(const sample of samples.length?samples:[e]){const p=point(sample);stroke(last,p);last=p;}render();});
+function end(e){if(e.pointerId!==pointer)return;if(e.type==='pointerup'&&last){stroke(last,point(e));render();}pointer=null;last=null;updateProgress(true);syncButtons();persist(active);}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,end);
+window.addEventListener('resize',fit);if('ResizeObserver'in window)new ResizeObserver(fit).observe(stage);view.addEventListener('contextmenu',e=>e.preventDefault());
+// Undo is local to each image. Reset is also reversible.
+function remember(){const a=sessions[active];if(!a)return;a.history.push({pixels:m.getImageData(0,0,cover.width,cover.height),complete:a.complete,dirty:a.dirty});if(a.history.length>5)a.history.shift();syncButtons();}
+undoBtn.addEventListener('click',()=>{const a=sessions[active];if(loading||!a?.history.length)return;stopDrawing();const old=a.history.pop();m.putImageData(old.pixels,0,0);a.complete=old.complete;a.dirty=dirty=old.dirty;celebrate.hidden=true;render();updateProgress(false);syncButtons();persist(active);report('ひとつ前にもどったよ！');});
+function updateProgress(allowComplete){if(!loaded)return;const a=sessions[active];const data=m.getImageData(0,0,cover.width,cover.height).data;let revealed=0;const n=data.length/4;for(let i=3;i<data.length;i+=4)revealed+=1-data[i]/255;let ratio=revealed/n;if(allowComplete&&!a.complete&&ratio>=.95){m.clearRect(0,0,cover.width,cover.height);a.complete=true;ratio=1;render();celebrate.hidden=false;report('ぜんぶぬれたね！');}progress.hidden=false;bar.value=ratio*100;percent.textContent=Math.floor(ratio*100)+'%';}
+document.querySelector('#celebrateClose').addEventListener('click',()=>{celebrate.hidden=true;});
+saveBtn.addEventListener('click',()=>{if(!loaded)return;try{const a=document.createElement('a');a.download='まほうのぬりえ.png';a.href=view.toDataURL('image/png');document.body.appendChild(a);a.click();a.remove();report('画像の保存を開始したよ！');}catch(e){report('画像の保存ができませんでした：'+e.message,true);}});
+// Device-local IndexedDB. Never send images across the network.
+let db=null, restoring=true, persistenceFailed=false, lastWrite=0;
+function storageNotice(text,warn=false){storage.textContent=text;storage.classList.toggle('warning',warn);}
+function openDB(){return new Promise((resolve,reject)=>{let done=false;const finish=(fn,x)=>{if(done){if(fn===resolve)x?.close();return;}done=true;clearTimeout(timer);fn(x);};const timer=setTimeout(()=>finish(reject,new Error('保存機能の応答なし')),3000);try{const req=indexedDB.open('magic-nurie-v02',1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>finish(resolve,req.result);req.onerror=()=>finish(reject,req.error);req.onblocked=()=>finish(reject,new Error('保存領域が使用中'));}catch(e){finish(reject,e);}});}
+function getRecord(key){return new Promise((resolve,reject)=>{const r=db.transaction('state','readonly').objectStore('state').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+function putRecord(key,value){if(!db||restoring)return;const seq=++lastWrite;try{const tx=db.transaction('state','readwrite');tx.objectStore('state').put(value,key);tx.oncomplete=()=>{if(seq===lastWrite&&!persistenceFailed)storageNotice('この端末に自動保存しました');};tx.onerror=tx.onabort=()=>{persistenceFailed=true;storageNotice('自動保存できません。この画面を閉じると消える場合があります。',true);};}catch(e){persistenceFailed=true;storageNotice('自動保存できません。この画面を閉じると消える場合があります。',true);}}
+function persist(kind){const a=sessions[kind];if(!a||!db||restoring)return;try{a.originalPNG ||= a.color.toDataURL('image/png');putRecord(kind,{original:a.originalPNG,cover:a.cover.toDataURL('image/png'),name:a.name,dirty:a.dirty,complete:a.complete});}catch(e){persistenceFailed=true;storageNotice('自動保存できません。この画面を閉じると消える場合があります。',true);}}
+function persistActive(){if(!restoring&&active)putRecord('active',active);}
+// Save a partial stroke if the view is switched or the tab is hidden.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&loaded){stopDrawing();persist(active);}});
+window.addEventListener('pagehide',()=>{if(loaded)persist(active);});
+async function initialize(){loading=true;file.disabled=true;syncButtons();try{db=await openDB();const [own,demo,previous]=await Promise.all(['own','sample','active'].map(getRecord));for(const [kind,record] of [['own',own],['sample',demo]]){if(!record?.original||!record.cover)continue;try{const original=await decode(record.original);const savedCover=await decode(record.cover);installImage(original,record.name,kind);const a=sessions[kind];a.m.clearRect(0,0,a.cover.width,a.cover.height);a.m.drawImage(savedCover,0,0);a.dirty=!!record.dirty;a.complete=!!record.complete;a.originalPNG=record.original;}catch(e){console.error('restore',e);persistenceFailed=true;}}const target=sessions[previous]?previous:(sessions.own?'own':sessions.sample?'sample':null);if(target){switchTo(target);report('前のつづきから遊べるよ！');}else report('じゅんびOK！ 画像をひらくか、おためしの絵を押してね。');storageNotice(persistenceFailed?'一部の塗りかけを復元できませんでした。':'この端末に自動保存します',persistenceFailed);}catch(e){storageNotice('自動保存は利用できません。画面を開いている間だけ保持します。',true);report('じゅんびOK！ 画像をひらくか、おためしの絵を押してね。');}finally{restoring=false;loading=false;file.disabled=false;syncButtons();}}
+initialize();
+</script>
+</body>
+</html>
